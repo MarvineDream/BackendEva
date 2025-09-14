@@ -3,10 +3,12 @@ import EvaluationPotentiel from "../models/EvaluationPotentiel.js";
 import { sendEvaluationEmail } from "../services/mail.service.js";
 import { generateEvaluationPdf } from "../utils/generatEvaluationpdf.js";
 import Activity from "../models/Activites.js";
+import { buildAgentSafe } from "../utils/BuildAgent.js"
+import Staff from "../models/Staff.js";
 
 
 
-// ✏️ Créer une évaluation
+// Créer une évaluation
 export const createEvaluation = async (req, res) => {
   try {
     const evaluation = new Evaluation({
@@ -25,10 +27,10 @@ export const createEvaluation = async (req, res) => {
 
     await evaluation.save();
 
-    // 📄 Génération du PDF
+    // Génération du PDF
     const filePath = await generateEvaluationPdf(evaluation, `evaluation_${evaluation._id}.pdf`);
 
-    // 📧 Envoi par mail au RH (adresse à adapter dynamiquement si besoin)
+    // Envoi par mail au RH (adresse à adapter dynamiquement si besoin)
     await sendEvaluationEmail(
       "rh@tonentreprise.com",
       filePath,
@@ -49,123 +51,146 @@ export const createEvaluation = async (req, res) => {
   }
 };
 
+// ---- Contrôleur principal ----
 
 export const updateOrCreateEvaluation = async (req, res) => {
-  const { staffId, managerId, dateEvaluation, data, isFinal = false, lastStep } = req.body;
+  const {
+    staffId,
+    managerId,
+    dateEvaluation,
+    agent = {},
+    objectifsFixes = [],
+    objectifsHorsFixes = [],
+    integration = {},
+    competences = {},
+    appreciationGlobale = {},
+    decision = {},
+    signatures = {},
+    noteGlobale = null,
+    isFinal = false,
+    lastStep,
+  } = req.body;
 
-  console.log("📥 Requête POST /Evaluation/save reçue");
-  console.log({ staffId, managerId, dateEvaluation, isFinal, lastStep, data });
+  console.log("📥 Requête reçue pour updateOrCreateEvaluation :", req.body);
 
+  // ---- Vérification des champs obligatoires généraux ----
   if (!staffId || !managerId || !dateEvaluation) {
+    console.log("❌ Erreur : champs obligatoires manquants (staffId, managerId ou dateEvaluation)");
     return res.status(400).json({
-      message: "Les champs staffId, managerId et dateEvaluation sont obligatoires",
-    });
-  }
-
-  if (!data) {
-    return res.status(400).json({
-      message: "Les données d'évaluation (data) sont obligatoires",
-    });
-  }
-
-  if (!data.agent) {
-    return res.status(400).json({
-      message: "Les informations de l'agent sont obligatoires dans les données",
+      message: "Champs obligatoires manquants : staffId, managerId ou dateEvaluation",
     });
   }
 
   try {
-    // Recherche d'une évaluation existante non finalisée
+    console.log("🔎 Recherche du staff en base...");
+    const staff = await Staff.findById(staffId).populate("departement managerId");
+
+    if (!staff) {
+      console.log("❌ Staff introuvable :", staffId);
+      return res.status(404).json({ message: "Staff introuvable" });
+    }
+
+    console.log("⚙️ Construction de l'objet agentSafe...");
+    const agentSafe = buildAgentSafe(staff, agent);
+    console.log("✅ agentSafe :", agentSafe);
+
+    // ---- Vérification des champs agent uniquement si isFinal === true ----
+    if (isFinal) {
+      if (
+        !agentSafe.nom ||
+        !agentSafe.prenom ||
+        !agentSafe.email ||
+        !agentSafe.emploi ||
+        !agentSafe.direction ||
+        !agentSafe.typeContrat ||
+        !agentSafe.dateEmbauche
+      ) {
+        console.log("❌ Erreur : champs obligatoires de l'agent manquants pour finalisation");
+        return res.status(400).json({
+          message: "Champs obligatoires de l'agent manquants",
+        });
+      }
+    }
+
+    console.log("🔍 Recherche d'une évaluation existante...");
     let evaluation = await Evaluation.findOne({
       staffId,
       dateEvaluation,
       statutEvaluation: { $ne: "Terminée" },
     });
 
-    // Fonction utilitaire pour s'assurer qu'on a une string
-    const safeString = (value) => {
-      if (typeof value === 'string') return value;
-      if (value === undefined || value === null) return '';
-      // Si c'est un objet, on peut le transformer en JSON string ou retourner vide
-      if (typeof value === 'object') return JSON.stringify(value);
-      return String(value);
-    };
-
     if (evaluation) {
-      console.log("Mise à jour de l’évaluation existante :", evaluation._id);
+      console.log("📝 Évaluation existante trouvée :", evaluation._id);
 
-      if (data.agent !== undefined) evaluation.agent = data.agent;
-      if (data.objectifsFixes !== undefined) evaluation.objectifs = data.objectifsFixes;
-      if (data.objectifsHorsFixes !== undefined) evaluation.objectifsHorsFixes = data.objectifsHorsFixes;
-      if (data.integration !== undefined) evaluation.integration = data.integration;
-      if (data.competences !== undefined) evaluation.competences = data.competences;
-      if (data.appreciationGlobale !== undefined) evaluation.appreciationGlobale = data.appreciationGlobale;
-      if (data.commentaire !== undefined) evaluation.commentaire = data.commentaire;
-      if (data.decision !== undefined) evaluation.decision = safeString(data.decision);
-      if (data.signatures !== undefined) evaluation.signatures = data.signatures;
+      // ✅ Toujours mettre à jour le managerId
+      evaluation.managerId = managerId;
+
+      evaluation.agent = { ...evaluation.agent.toObject(), ...agentSafe };
+      evaluation.objectifsFixes = objectifsFixes;
+      evaluation.objectifsHorsFixes = objectifsHorsFixes;
+      evaluation.integration = integration;
+      evaluation.competences = competences;
+      evaluation.appreciationGlobale = appreciationGlobale;
+      evaluation.decision = decision;
+      evaluation.signatures = signatures;
+      evaluation.noteGlobale = noteGlobale;
 
       evaluation.statutEvaluation = isFinal ? "Terminée" : "En cours";
-      evaluation.dateDerniereModification = new Date();
-      evaluation.createdBy = managerId;
+      evaluation.lastStep = lastStep || evaluation.lastStep;
 
-      if (lastStep) {
-        evaluation.lastStep = lastStep;
-      }
-
+      console.log("💾 Sauvegarde de l'évaluation mise à jour...");
       await evaluation.save();
 
+      console.log("📌 Création de l'activité correspondante...");
       await Activity.create({
         type: "evaluation",
         title: isFinal ? "Évaluation finalisée" : "Évaluation mise à jour",
-        description: `Évaluation de ${staffId} ${isFinal ? "finalisée" : "mise à jour"} pour la période ${dateEvaluation}`,
+        description: `Évaluation de ${staffId} ${isFinal ? "finalisée" : "mise à jour"} (${dateEvaluation})`,
         time: new Date(),
       });
 
       return res.status(200).json({
-        message: isFinal ? "Évaluation finalisée avec succès" : "Brouillon mis à jour",
+        message: isFinal ? "Évaluation finalisée" : "Brouillon mis à jour",
         evaluation,
       });
     }
 
-    // Création d'une nouvelle évaluation
+    console.log("➕ Aucune évaluation existante, création d'une nouvelle...");
     evaluation = new Evaluation({
       staffId,
-      createdBy: managerId,
+      managerId, // ✅ Corrigé (au lieu de createdBy)
       dateEvaluation,
       statutEvaluation: isFinal ? "Terminée" : "En cours",
-      lastStep: lastStep || "objectifs",
-      agent: data.agent,
-      objectifs: data.objectifsFixes || [],
-      objectifsHorsFixes: data.objectifsHorsFixes || [],
-      integration: data.integration || {},
-      competences: data.competences || {},
-      appreciationGlobale: data.appreciationGlobale || {},
-      commentaire: data.commentaire || '',
-      decision: safeString(data.decision),
-      signatures: data.signatures || {},
-      dateCreation: new Date(),
-      dateDerniereModification: new Date(),
+      lastStep: lastStep || "agent",
+      agent: agentSafe,
+      objectifsFixes,
+      objectifsHorsFixes,
+      integration,
+      competences,
+      appreciationGlobale,
+      decision,
+      signatures,
+      noteGlobale,
     });
 
+    console.log("💾 Sauvegarde de la nouvelle évaluation...");
     await evaluation.save();
 
+    console.log("📌 Création de l'activité correspondante...");
     await Activity.create({
       type: "evaluation",
       title: "Nouvelle évaluation créée",
-      description: `Nouvelle évaluation créée pour ${staffId} pendant la période ${dateEvaluation}`,
+      description: `Nouvelle évaluation créée pour ${staffId} (${dateEvaluation})`,
       time: new Date(),
     });
 
     return res.status(201).json({
-      message: isFinal ? "Évaluation créée et finalisée" : "Nouvelle évaluation créée",
+      message: "Nouvelle évaluation créée",
       evaluation,
     });
   } catch (error) {
     console.error("❌ Erreur lors de la création/mise à jour de l’évaluation :", error);
-    return res.status(500).json({
-      message: "Erreur interne du serveur",
-      error: error.message,
-    });
+    return res.status(500).json({ message: "Erreur serveur", error });
   }
 };
 
@@ -183,21 +208,21 @@ export const getAllEvaluations = async (req, res) => {
 
 // Récupérer une évaluation par ID
 export const getEvaluationById = async (req, res) => {
-  console.log("📥 [getEvaluationById] Requête reçue");
-  console.log("🔍 ID reçu :", req.params.id);
+  console.log(" [getEvaluationById] Requête reçue");
+  console.log(" ID reçu :", req.params.id);
 
   try {
     const evaluation = await Evaluation.findById(req.params.id);
 
     if (!evaluation) {
-      console.warn("⚠️ Aucune fiche trouvée pour cet ID :", req.params.id);
+      console.warn(" Aucune fiche trouvée pour cet ID :", req.params.id);
       return res.status(404).json({ message: "Fiche non trouvée" });
     }
 
     console.log(" Évaluation trouvée :", evaluation);
     res.json(evaluation);
   } catch (err) {
-    console.error("❌❌ Erreur lors de la récupération de l'évaluation :", err);
+    console.error(" Erreur lors de la récupération de l'évaluation :", err);
     res.status(500).json({ message: "Erreur de récupération", error: err.message });
   }
 };
@@ -256,16 +281,16 @@ export const deleteEvaluation = async (req, res) => {
 export const getEvaluationsByStaff = async (req, res) => {
   const { id: staffId } = req.params;
 
-  console.log("📥 GET /Evaluation/staff/:id reçu");
-  console.log("🔍 Param staffId:", staffId);
+  console.log(" GET /Evaluation/staff/:id reçu");
+  console.log(" Param staffId:", staffId);
 
   try {
     const evaluations = await Evaluation.find({ staffId });
 
-    console.log(`📦 ${evaluations.length} évaluation(s) trouvée(s)`);
-    return res.status(200).json(evaluations); // ✅ même si vide
+    console.log(` ${evaluations.length} évaluation(s) trouvée(s)`);
+    return res.status(200).json(evaluations); //  même si vide
   } catch (error) {
-    console.error("❌ Erreur dans getEvaluationsByStaff:", error);
+    console.error(" Erreur dans getEvaluationsByStaff:", error);
     return res.status(500).json({ message: "Erreur serveur" });
   }
 };
@@ -276,16 +301,16 @@ export const getEvaluationsByStaff = async (req, res) => {
 export const getEvaluationInProgress = async (req, res) => {
   const { id, dateEvaluation } = req.params;
 
-  console.log("📥 GET /Evaluation/staff/:staffId/:dateEvaluation reçu");
-  console.log(`🔍 Params reçus -> staffId: ${id}, dateEvaluation: ${dateEvaluation}`);
+  console.log(" GET /Evaluation/staff/:staffId/:dateEvaluation reçu");
+  console.log(` Params reçus -> staffId: ${id}, dateEvaluation: ${dateEvaluation}`);
 
   if (!id || !dateEvaluation) {
-    console.warn("⚠️ staffId ou dateEvaluation manquants dans la requête");
+    console.warn("staffId ou dateEvaluation manquants dans la requête");
     return res.status(400).json({ message: "Le staffId et la dateEvaluation sont obligatoires." });
   }
 
   try {
-    console.log("🔎 Recherche de l'évaluation en cours dans la base...");
+    console.log("Recherche de l'évaluation en cours dans la base...");
 
     // Convertir la date string en Date + créer un intervalle de 24h
     const dateStart = new Date(dateEvaluation);
@@ -299,14 +324,14 @@ export const getEvaluationInProgress = async (req, res) => {
     });
 
     if (!evaluation) {
-      console.info(`ℹ️ Aucune évaluation en cours trouvée pour staffId=${id}, date=${dateEvaluation}`);
+      console.info(`Aucune évaluation en cours trouvée pour staffId=${id}, date=${dateEvaluation}`);
       return res.status(404).json({ message: "Aucune évaluation en cours trouvée pour ce staff et cette période." });
     }
 
-    console.log(`✅ Évaluation trouvée : id=${evaluation._id}`);
+    console.log(` Évaluation trouvée : id=${evaluation._id}`);
     return res.status(200).json({ evaluation });
   } catch (error) {
-    console.error("❌ Erreur lors de la récupération de l'évaluation :", error);
+    console.error(" Erreur lors de la récupération de l'évaluation :", error);
     return res.status(500).json({ message: "Erreur serveur", error: error.message });
   }
 };
@@ -409,8 +434,8 @@ export const createEvaluationPotentiel = async (req, res) => {
       periodeEvaluation = 'Potentiel',
     } = req.body;
 
-    console.log("📥 Requête POST /Evaluation/create reçue");
-    console.log("📨 Données reçues dans req.body :", req.body);
+    console.log("Requête POST /Evaluation/create reçue");
+    console.log("Données reçues dans req.body :", req.body);
 
     // Vérification des champs requis
     if (!staffId || !criteres || criteres.length === 0) {
@@ -426,8 +451,8 @@ export const createEvaluationPotentiel = async (req, res) => {
     else if (moyenne <= 4) classificationAutomatique = 'ACHIEVER';
     else classificationAutomatique = 'POTENTIAL';
 
-    console.log("✅ Calculs effectués :", { noteGlobale, moyenne });
-    console.log("🔎 Classification automatique déterminée :", classificationAutomatique);
+    console.log("Calculs effectués :", { noteGlobale, moyenne });
+    console.log("Classification automatique déterminée :", classificationAutomatique);
 
     // Enregistrement en base de données
     const evaluation = await EvaluationPotentiel.create({
@@ -443,7 +468,7 @@ export const createEvaluationPotentiel = async (req, res) => {
 
     res.status(201).json({ message: 'Évaluation enregistrée', evaluation });
   } catch (error) {
-    console.error("❌ Erreur lors de la création de l'évaluation :", error);
+    console.error("Erreur lors de la création de l'évaluation :", error);
     res.status(500).json({ message: "Erreur lors de la création." });
   }
 };
@@ -451,15 +476,15 @@ export const createEvaluationPotentiel = async (req, res) => {
 export const getEvaluationsPotentielByStaff = async (req, res) => {
   try {
     const { id } = req.params;
-    console.log("📥 Requête GET /EvaluationPotentiel/staff/:id reçue");
-    console.log("🔎 Paramètre reçu (staffId) :", id);
+    console.log("Requête GET /EvaluationPotentiel/staff/:id reçue");
+    console.log("Paramètre reçu (staffId) :", id);
 
     const evaluations = await EvaluationPotentiel.find({ staffId: id }).sort({ dateEvaluation: -1 });
 
-    console.log(`✅ ${evaluations.length} évaluation(s) trouvée(s) pour le staffId ${id}`);
+    console.log(`${evaluations.length} évaluation(s) trouvée(s) pour le staffId ${id}`);
     res.json(evaluations);
   } catch (err) {
-    console.error("❌ Erreur lors de la récupération des évaluations de potentiel :", err);
+    console.error(" Erreur lors de la récupération des évaluations de potentiel :", err);
     res.status(500).json({ message: "Erreur récupération évaluations potentiel" });
   }
 };

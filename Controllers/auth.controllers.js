@@ -11,29 +11,29 @@ const createUserAccount = async (req, res) => {
   try {
     const { nom, email, password, role, departement } = req.body;
 
-    console.log("👉 Requête reçue pour créer un utilisateur :", req.body);
+    console.log(" Requête reçue pour créer un utilisateur :", req.body);
 
-    // ✅ Vérifie les champs obligatoires
+    //  Vérifie les champs obligatoires
     if (!nom?.trim() || !email?.trim() || !password || !role) {
       return res.status(400).json({ message: "Nom, email, mot de passe et rôle sont requis." });
     }
 
-    // ✅ Vérifie le rôle autorisé
+    //  Vérifie le rôle autorisé
     const allowedRoles = ["RH", "Manager"];
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({ message: "Rôle invalide. Rôles autorisés : admin, RH, Manager." });
     }
 
-    // ✅ Vérifie l'unicité de l'email
+    //  Vérifie l'unicité de l'email
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(409).json({ message: "Un utilisateur avec cet email existe déjà." });
     }
 
-    // ✅ Hash du mot de passe
+    //  Hash du mot de passe
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // ✅ Données à enregistrer
+    //  Données à enregistrer
     const newUserData = {
       nom: nom.trim(),
       email: email.trim(),
@@ -41,7 +41,7 @@ const createUserAccount = async (req, res) => {
       role,
     };
 
-    // ✅ Cas particulier : Manager
+    //  Cas particulier : Manager
     if (role === "Manager") {
       if (!departement) {
         return res.status(400).json({ message: "Le département est requis pour un manager." });
@@ -55,18 +55,18 @@ const createUserAccount = async (req, res) => {
       newUserData.departement = departement;
     }
 
-    // ✅ Création du user
+    //  Création du user
     const newUser = new User(newUserData);
     await newUser.save();
 
-    // ✅ Si Manager, associer le manager au département
+    //  Si Manager, associer le manager au département
     if (role === "Manager") {
       await Department.findByIdAndUpdate(departement, {
         manager: newUser._id,
       });
     }
 
-    // ✅ Réponse
+    //  Réponse
     return res.status(201).json({
       message: "Compte utilisateur créé avec succès.",
       user: {
@@ -93,13 +93,13 @@ const login = async (req, res) => {
     const { email, password } = req.body;
     console.log('[LOGIN] Tentative avec email :', email);
 
-    // Vérification des champs requis
     if (!email || !password) {
       console.warn('[LOGIN] Champs manquants');
       return res.status(400).json({ message: "Tous les champs sont requis" });
     }
 
-    const user = await User.findOne({ email });
+    // On fait populate pour le département
+    const user = await User.findOne({ email }).populate('departement');
     if (!user) {
       console.warn('[LOGIN] Utilisateur non trouvé pour:', email);
       return res.status(401).json({ message: "Identifiants invalides" });
@@ -111,7 +111,6 @@ const login = async (req, res) => {
       return res.status(401).json({ message: "Identifiants invalides" });
     }
 
-    // Vérification de la clé secrète
     if (!JWT_SECRET) {
       console.error('[LOGIN] JWT_SECRET non défini');
       return res.status(500).json({ message: "La clé secrète n'est pas définie" });
@@ -126,6 +125,7 @@ const login = async (req, res) => {
     console.log('[LOGIN] Connexion réussie pour:', email);
     console.log('[LOGIN] Rôle utilisateur:', user.role);
 
+    // Maintenant user.departement contient l'objet complet
     res.json({
       token,
       user: {
@@ -144,6 +144,7 @@ const login = async (req, res) => {
 
 
 
+
 // Récupérer tous les managers
 const getAllUsers = async (req, res) => {
   try {
@@ -158,7 +159,7 @@ const getAllUsers = async (req, res) => {
 
     if (!Array.isArray(users)) {
       console.warn("Résultat inattendu : users n'est pas un tableau");
-      return res.status(200).json([]); // Fallback vide
+      return res.status(200).json([]); 
     }
 
     console.log(`${users.length} utilisateur(s) récupéré(s)`);

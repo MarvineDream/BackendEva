@@ -1,148 +1,220 @@
+// models/Evaluation.js
 import mongoose from "mongoose";
 
-const EvaluationSchema = new mongoose.Schema({
-  staffId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: "Staff",
-    required: true,
-  },
+const { Schema } = mongoose;
 
-  dateEvaluation: {
-    type: Date,
-    required: true,
-  },
+/**
+ * Helper setter : convertit '' -> undefined, sinon trim les strings
+ */
+function cleanString(v) {
+  if (v === "") return undefined;
+  if (typeof v === "string") return v.trim();
+  return v;
+}
 
-  statutEvaluation: {
-    type: String,
-    enum: ["En cours", "Terminée"],
-    default: "En cours",
-  },
+/**
+ * Sous-schema pour agent (embeddé dans Evaluation)
+ */
+const agentSchema = new Schema(
+  {
+    nom: { type: String, required: true, set: cleanString, trim: true },
+    prenom: { type: String, required: true, set: cleanString, trim: true },
+    email: {
+      type: String,
+      required: true,
+      set: cleanString,
+      trim: true,
+      lowercase: true,
+    },
+    emploi: { type: String, required: true, set: cleanString, trim: true },
 
-  // ✅ Mise à jour ici : correspond aux vraies étapes du Stepper
-  lastStep: {
-    type: String,
-    enum: [
-      "agent",               
-      "objectifsFixes",      
-      "objectifsHorsFixes",
-      "integration",  
-      "competences",         
-      "appreciationGlobale", 
-      "finalisation"         
-    ],
-    default: "agent",
-  },
+    // direction peut provenir d'un objet dept ou d'une chaîne
+    direction: { type: String, set: cleanString, trim: true },
 
-  dateCreation: { type: Date, default: Date.now },
-  dateDerniereModification: { type: Date },
-
-  agent: {
-    nom: { type: String, required: true },
-    prenom: { type: String, required: true },
-    email: { type: String, required: true },
-    emploi: { type: String, required: true },
-    direction: { type: String, required: false },
+    // typeContrat doit respecter l'énum - on autorise undefined mais si présent il doit être valid
     typeContrat: {
       type: String,
       enum: ["CDD", "CDI", "Stagiaire"],
       required: true,
+      set: cleanString,
     },
+
     dateEmbauche: { type: Date, required: true },
-    dateDebutCDD: Date,
-    dateFinCDD: Date,
-    dureeCDD: { type: String },
+    dateDebutCDD: { type: Date },
+    dateFinCDD: { type: Date },
+    dureeCDD: { type: String, set: cleanString },
+
+    matricule: { type: String, set: cleanString },
+    telephone: { type: String, set: cleanString },
+
+    // champs complémentaires remplissables via AgentInfoForm
+    classification: { type: String, set: cleanString },
+    echelon: { type: String, set: cleanString },
+    superieur: { type: String, set: cleanString },
+
+    // calculé automatiquement (nombre de mois)
+    anciennete: { type: Number, min: 0 },
+
+    // marqueur pour savoir si les valeurs viennent du staff DB (true) ou ont été modifiées manuellement (false)
+    _fromStaff: { type: Boolean, default: true },
   },
+  { _id: false }
+);
 
-  objectifs: [
-    {
-      activite: String,
-      periode: {
-        type: String,
-        enum: ["Mensuel", "T1", "T2", "T3", "Annuel"],
-        required: true,
-      },
-      pourcentage: {
-        type: Number,
-        min: 0,
-        max: 100,
-        required: true,
-      },
-      sousTaches: [
-        {
-          titre: String,
-          note: {
-            type: Number,
-            min: 1,
-            max: 5,
-          },
-          commentaire: String,
-        },
-      ],
-    },
-  ],
-
-  objectifsHorsFixes: [
-    {
-      activite: String,
-      periode: {
-        type: String,
-        enum: ["Mensuel", "T1", "T2", "T3", "Annuel"],
-        required: true,
-      },
-      pourcentage: {
-        type: Number,
-        min: 0,
-        max: 100,
-        required: true,
-      },
-      sousTaches: [
-        {
-          titre: String,
-          note: {
-            type: Number,
-            min: 1,
-            max: 5,
-          },
-          commentaire: String,
-        },
-      ],
-    },
-  ],
-
-  integration: {
-    AdaptationPoste: [{ note: String, commentaire: String }],
-    AdaptationEquipe: [{ note: String, commentaire: String }],
-    RespectDesProcédures: [{ note: String, commentaire: String }],
-    MaitriseDesOutils: [{ note: String, commentaire: String }],
-  },
-
-  competences: {
-    savoir: [{ critere: String, note: String, axeAmelioration: String }],
-    savoirFaire: [{ critere: String, note: String, axeAmelioration: String }],
-    savoirEtre: [{ critere: String, note: String, axeAmelioration: String }],
-    discipline: [{ critere: String, note: String, axeAmelioration: String }],
-  },
-
-  appreciationGlobale: {
-    note: { type: Number, min: 1, max: 5 },
+/**
+ * Schema minimal pour objectifs (adapter suivant ton format réel)
+ */
+const tacheSchema = new Schema(
+  {
+    description: String,
+    indicateur: String,
+    periode: String,
+    ponderation: Number,
+    attendu: Number,
+    realise: Number,
     commentaire: String,
   },
+  { _id: false }
+);
 
-  decision: {
-    type: String,
+const objectifSchema = new Schema(
+  {
+    titre: String,
+    mission: String,
+    taches: [tacheSchema],
+    sousTaches: [tacheSchema],
+    // autres champs
   },
+  { _id: false }
+);
 
-  signatures: {
-    manager: String,
-    rh: String,
-    agent: String,
+/**
+ * Compétences : structure simple (tableau d'objets par catégorie)
+ */
+const competenceItemSchema = new Schema(
+  {
+    critere: String,
+    description: String,
+    note: { type: String }, // "Très Bien", "Bien", ...
+    noteValeur: { type: Number }, // 5..1 (optionnel — on peut calculer)
+    axeAmelioration: String,
   },
+  { _id: false }
+);
 
-  createdBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: "User",
+const competencesSchema = new Schema(
+  {
+    savoir: [competenceItemSchema],
+    savoirFaire: [competenceItemSchema],
+    savoirEtre: [competenceItemSchema],
+    valeursHardie: [competenceItemSchema],
+    discipline: [competenceItemSchema],
   },
-}, { timestamps: true });
+  { _id: false }
+);
 
-const Evaluation = mongoose.model("Evaluation", EvaluationSchema);
+/**
+ * Appreciation / décisions / signatures : schémas simplifiés
+ */
+const appreciationSchema = new Schema(
+  {
+    texte: String,
+    poste: Number,
+    horsPoste: Number,
+    competences: Number,
+    moyenneGlobale: Number,
+    niveauAtteinte: String,
+    commentaireManager: String,
+  },
+  { _id: false }
+);
+
+const signaturesSchema = new Schema(
+  {
+    agentSignature: { type: String },
+    managerSignature: { type: String },
+    dateAgent: Date,
+    dateManager: Date,
+  },
+  { _id: false }
+);
+
+/**
+ * Evaluation principal
+ */
+const evaluationSchema = new Schema(
+  {
+    staffId: { type: Schema.Types.ObjectId, ref: "Staff", required: true },
+    managerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+
+    dateEvaluation: { type: Date, required: true },
+
+    agent: { type: agentSchema, required: true },
+
+    objectifsFixes: [objectifSchema],
+    objectifsHorsFixes: [objectifSchema],
+
+    integration: Schema.Types.Mixed, // si tu as un objet spécifique, remplacer par un schema
+    competences: { type: competencesSchema, default: {} },
+
+    appreciationGlobale: { type: appreciationSchema, default: {} },
+
+    // Note synthèse calculée (ex: de competences)
+    competencesScores: Schema.Types.Mixed,
+
+    decisionFinale: Schema.Types.Mixed,
+    finalisation: Schema.Types.Mixed,
+
+    commentairesCollaborateur: String,
+    staffPropositions: Schema.Types.Mixed,
+
+    signatures: { type: signaturesSchema, default: {} },
+
+    isFinal: { type: Boolean, default: false },
+    lastStep: { type: String },
+    //token: { type: String }, // si tu veux stocker temporairement le token (optionnel)
+  },
+  { timestamps: true }
+);
+
+/**
+ * Hook pre-save : calcul de l'ancienneté si dateEmbauche fournie
+ * et protection / nettoyage
+ */
+evaluationSchema.pre("validate", function (next) {
+  // `this` est le document Evaluation
+  try {
+    const agent = this.agent || {};
+
+    // Si dateEmbauche fournie et anciennete manquante, calculer en mois
+    if (agent.dateEmbauche && (agent.anciennete === undefined || agent.anciennete === null)) {
+      const debut = new Date(agent.dateEmbauche);
+      if (!isNaN(debut)) {
+        const now = new Date();
+        const mois = (now.getFullYear() - debut.getFullYear()) * 12 + (now.getMonth() - debut.getMonth());
+        agent.anciennete = mois >= 0 ? mois : 0;
+      }
+    }
+
+    // Si typeContrat est falsy (ex: ''), mettre à undefined pour déclencher validation propre
+    if (typeof agent.typeContrat === "string" && agent.typeContrat.trim() === "") {
+      agent.typeContrat = undefined;
+    }
+
+    // s'assurer que les champs obligatoires sont bien définis (fallbacks si besoin)
+    // tu peux décommenter et adapter ces lignes selon ta logique métier :
+    // agent.nom = agent.nom || "Inconnu";
+    // agent.prenom = agent.prenom || "Inconnu";
+    // agent.email = agent.email || "inconnu@example.com";
+    // agent.emploi = agent.emploi || "Non défini";
+    // if (!agent.typeContrat) agent.typeContrat = "CDD"; // OU laisser la validation échouer pour forcer le front
+
+    this.agent = agent;
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
+const Evaluation = mongoose.models.Evaluation || mongoose.model("Evaluation", evaluationSchema);
 export default Evaluation;

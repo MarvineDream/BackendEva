@@ -14,7 +14,7 @@ export const createDepartement = async (req, res) => {
 
     // Vérifie que les deux champs sont bien fournis
     if (!name || !description) {
-      console.warn('Champs requis manquants : name ou description');
+      console.warn('Champs requis manquants : nom ou description');
       return res.status(400).json({ error: 'Le nom et la description sont requis.' });
     }
 
@@ -62,27 +62,27 @@ export const updateDepartement = async (req, res) => {
     const { id } = req.params;
     const updateData = req.body;
 
-    console.log("🔧 Requête de mise à jour du département");
-    console.log("🆔 ID du département :", id);
-    console.log("📦 Données reçues :", updateData);
+    console.log(" Requête de mise à jour du département");
+    console.log(" ID du département :", id);
+    console.log(" Données reçues :", updateData);
 
     // Validation de l'ID
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      console.warn("⚠️ ID invalide :", id);
+      console.warn(" ID invalide :", id);
       return res.status(400).json({ error: 'ID invalide.' });
     }
 
     const updated = await Department.findByIdAndUpdate(id, updateData, { new: true });
 
     if (!updated) {
-      console.warn("⚠️ Département introuvable pour l'ID :", id);
+      console.warn(" Département introuvable pour l'ID :", id);
       return res.status(404).json({ error: 'Département introuvable.' });
     }
 
-    console.log("✅ Département mis à jour :", updated);
+    console.log("Département mis à jour :", updated);
     res.status(200).json(updated);
   } catch (err) {
-    console.error("❌ Erreur lors de la mise à jour du département :", err);
+    console.error(" Erreur lors de la mise à jour du département :", err);
     res.status(500).json({ error: 'Erreur lors de la mise à jour.' });
   }
 };
@@ -138,24 +138,24 @@ export const assignDepartementsToManager = async (req, res) => {
 // Récupérer un département par ID avec les infos du manager
 export const getDepartementById = async (req, res) => {
   const { id } = req.params;
-  console.log("📥 [getDepartementById] Requête reçue pour l'ID :", id);
+  console.log("[getDepartementById] Requête reçue pour l'ID :", id);
 
   // Vérifie que l'ID est valide
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    console.warn("⚠️ ID invalide fourni :", id);
+    console.warn(" ID invalide fourni :", id);
     return res.status(400).json({ error: 'ID de département invalide.' });
   }
 
   try {
-    console.log("🔍 Recherche du département dans la base de données...");
+    console.log(" Recherche du département dans la base de données...");
     const departement = await Department.findById(id).populate('managerId');
 
     if (!departement) {
-      console.warn("❗ Département non trouvé pour l'ID :", id);
+      console.warn(" Département non trouvé pour l'ID :", id);
       return res.status(404).json({ error: 'Département introuvable.' });
     }
 
-    console.log("✅ Département trouvé :", {
+    console.log(" Département trouvé :", {
       id: departement._id,
       name: departement.name,
       manager: departement.managerId ? `${departement.managerId.nom}` : "Aucun manager"
@@ -163,7 +163,7 @@ export const getDepartementById = async (req, res) => {
 
     res.status(200).json(departement);
   } catch (err) {
-    console.error("❌ Erreur lors de la récupération du département :", err);
+    console.error(" Erreur lors de la récupération du département :", err);
     res.status(500).json({ error: 'Erreur lors de la récupération du département.' });
   }
 };

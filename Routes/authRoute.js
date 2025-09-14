@@ -7,6 +7,7 @@ import authMiddleware, { authorizeRoles } from "../middleware/auth.middleware.js
 
 const router = express.Router();
 
+// Route publique pour le login
 router.post('/login', login);
 
 // Route protegée pour créer un compte utilisateur

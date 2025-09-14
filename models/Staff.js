@@ -10,7 +10,7 @@ const staffSchema = new mongoose.Schema({
 
   typeContrat: {
     type: String,
-    enum: ["CDD", "CDI", "Stagiaire"],
+    enum: ["CDD", "CDI", "Stage"],
     required: true,
   },
 
@@ -18,7 +18,7 @@ const staffSchema = new mongoose.Schema({
   dateEmbauche: { type: Date },
   dateFinContrat: { type: Date },
 
-  // Pour Stagiaire
+  // Pour Stage
   dateDebutStage: { type: Date },
   dateFinStage: { type: Date },
 

@@ -1,12 +1,15 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import compression from 'compression';
 import EvaluationRoutes from './Routes/EvaluationRoutes.js';
 import { connectToDatabase } from './config/db.js';
 import authRoutes from './Routes/authRoute.js';
 import staffRoutes from './Routes/staffRoutes.js';
 import departemantRoutes from './Routes/departementRoutes.js';
 import activiteRoute from './Routes/activiteRoute.js';
+import FicheDePosteRouter from './Routes/FicheDePosteRouter.js';
+import FicheObjectifsRoute from './Routes/FicheObjectifsRoute.js';
 
 
 dotenv.config();
@@ -36,6 +39,7 @@ app.use((req, res, next) => {
 
 app.use(cors());
 app.use(express.json());
+app.use(compression({ threshold: 1024 }));
 
 
 
@@ -44,6 +48,8 @@ app.use('/auth', authRoutes);
 app.use('/staff', staffRoutes);
 app.use('/departement', departemantRoutes);
 app.use('/activite', activiteRoute);
+app.use('/fiche-de-poste', FicheDePosteRouter);
+app.use('/fiche-objectifs', FicheObjectifsRoute);
 
 
 
@@ -52,5 +58,5 @@ app.use('/activite', activiteRoute);
 
 
 app.listen(PORT, () =>
-    console.log(`Serveur a démarré 🚀 sur http://localhost:${PORT}`)
+    console.log(`Serveur a démarré sur http://localhost:${PORT}`)
   );

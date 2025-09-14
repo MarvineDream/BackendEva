@@ -14,6 +14,7 @@ router.post("/", authorizeRoles("manager", "RH"), updateOrCreateEvaluation);
 
 router.post("/create", authorizeRoles("Manager"), createEvaluationPotentiel);
 
+// Enregistrer ou mettre à jour une fiche (Manager uniquement)
 router.post('/save', authorizeRoles("Manager"), updateOrCreateEvaluation);
 
 
